@@ -1,8 +1,8 @@
 ---
 name: baby-feed-assistant
 metadata:
-  version: "2.13.0"
-description: "Use the Baby Feed HTTP API to query, create, update, and delete baby profiles, feeding records, solid-food records, health measurements, custom health records, diapers, sleep, vaccines, medication, memos, reminder rules, and quick-record preferences. Trigger for English or Chinese requests about nursing, bottles, formula, solid food, feeding totals, diapers, sleep, weight, height, BMI, temperature, vitamin AD, vitamin D, vaccines, medication, custom health entries, growth trends, preset or custom date-range summaries, memos, tasks, reminders, or quick-record settings, including both queries and explicit recording/editing requests. Also handle trusted Baby Feed webhook events: feeding.*, health.*, memo.*, reminder.fired, and user.deleted."
+  version: "2.14.0"
+description: "Use the Baby Feed HTTP API to query, create, update, and delete baby profiles, feeding records, solid-food records, health measurements, custom health records, diapers, sleep, tooth-eruption records, vaccines, medication, memos, reminder rules, and quick-record preferences. Trigger for English or Chinese requests about nursing, bottles, formula, solid food, feeding totals, diapers, sleep, teething, baby teeth, tooth-eruption order or time, 长牙, 出牙, 萌牙, 乳牙, weight, height, BMI, temperature, vitamin AD, vitamin D, vaccines, medication, custom health entries, growth trends, preset or custom date-range summaries, memos, tasks, reminders, or quick-record settings, including both queries and explicit recording/editing requests. Also handle trusted Baby Feed webhook events: feeding.*, health.*, memo.*, reminder.fired, and user.deleted."
 ---
 
 # Baby Feed Assistant
@@ -90,6 +90,7 @@ Get Beijing `today` through `time-helper.sh`; never send the literal string `tod
 | Sleep total and cross-midnight segments | `GET /api/sleep-summary?babyId=ID&date=DATE` |
 | Latest weight/height/temperature | `GET /api/health?babyId=ID&type=TYPE`, then first item |
 | Health history of one type | Same endpoint without `date` |
+| Tooth-eruption history and order | `GET /api/health?babyId=ID&type=TOOTH_ERUPTION`, then sort oldest first as described in `references/api.md` |
 | 7/14/30-day totals and trends | `GET /api/stats?babyId=ID&days=N` |
 | Custom-range totals and trends | `GET /api/stats?babyId=ID&startDate=DATE&endDate=DATE` |
 | Open memos around a date | `GET /api/memo?babyId=ID&completed=false&date=DATE&rangeDays=N` |
@@ -101,7 +102,7 @@ Important response boundaries:
 
 - `stats/day` does not include solid food, height, diapers, sleep, vaccines, medication, or `vitaminDGiven`.
 - `stats.sleepDurationMinutes` is already cumulative; never add the latest sleep segment again.
-- In `/api/stats`, `lastDays`, `totalStats`, feeding intervals/heatmap, and `medicationRecords` use the requested preset or custom range. `weightTrend`, `heightTrend`, `vaccineRecords`, and `memoRecords` contain full history.
+- In `/api/stats`, `lastDays`, `totalStats`, feeding intervals/heatmap, and `medicationRecords` use the requested preset or custom range. `weightTrend`, `heightTrend`, `vaccineRecords`, `toothEruptionRecords`, and `memoRecords` contain full history.
 - `/api/stats` currently aggregates `adGiven` but not `vitaminDGiven`. Query `health?type=AD_VITAMIN` for vitamin D records and apply Beijing-date boundaries when a range is requested.
 - `/api/stats` returns `babyGender` and `babyBirthDate`, but no BMI field. Treat BMI as a derived value and never present it as an API measurement.
 - Use `sleep-summary`, not raw `health?type=SLEEP`, for daily sleep totals.
@@ -148,7 +149,7 @@ Reject an invalid or unresolved time instead of guessing. See `references/time-h
 - Present health data as records and trends, not diagnoses. Age, measurement method, and clinician guidance can change interpretation.
 - Treat 37.5°C and 38.5°C only as product attention thresholds, not diagnoses. Say the reading is elevated and suggest rechecking/consulting a clinician as appropriate; do not claim a growth percentile unless an API or deterministic tool supplied it.
 
-Common labels: `BREAST_MILK` 亲喂母乳, `BREAST_MILK_BOTTLE` 瓶喂母乳, `FORMULA` 配方奶, `SOLID_FOOD` 辅食, `DIAPER` 大小便, `SLEEP` 睡眠, `TEMPERATURE` 体温, `WEIGHT` 体重, `HEIGHT` 身高, `AD_VITAMIN` AD / 维生素 D, `VACCINE` 疫苗, `MEDICATION` 用药, `CUSTOM` 自定义健康记录.
+Common labels: `BREAST_MILK` 亲喂母乳, `BREAST_MILK_BOTTLE` 瓶喂母乳, `FORMULA` 配方奶, `SOLID_FOOD` 辅食, `DIAPER` 大小便, `SLEEP` 睡眠, `TOOTH_ERUPTION` 长牙, `TEMPERATURE` 体温, `WEIGHT` 体重, `HEIGHT` 身高, `AD_VITAMIN` AD / 维生素 D, `VACCINE` 疫苗, `MEDICATION` 用药, `CUSTOM` 自定义健康记录.
 
 ## Webhook entry point
 

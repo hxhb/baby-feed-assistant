@@ -133,6 +133,7 @@ Common required fields: `babyId`, `type`, `recordedAt`. `notes` is optional for 
 | `DIAPER` | `diaperType` | `diaperStatus` |
 | `AD_VITAMIN` | at least one of `adGiven: true` or `vitaminDGiven: true` | the other boolean field |
 | `SLEEP` | `sleepStartTime` | `sleepEndTime`, `sleepQuality` |
+| `TOOTH_ERUPTION` | `toothCodes` | none |
 | `CUSTOM` | `customName` | none |
 
 Validation:
@@ -143,6 +144,10 @@ Validation:
 - `adGiven` and `vitaminDGiven` are independent booleans on an `AD_VITAMIN` record; at least one must be true.
 - `customName` is a non-empty string up to 100 characters. Other health text fields are at most 200 characters; notes are at most 1000.
 - `CUSTOM` has no `customValue` or `customUnit` field. Put optional free-form detail in `notes`; never invent unsupported custom fields.
+- `toothCodes` is an array containing `1-20` unique primary-tooth codes. Accepted codes are `51-55`, `61-65`, `71-75`, and `81-85`; permanent-tooth and unknown codes are rejected.
+- Tooth codes use primary-dentition FDI quadrants from the baby's perspective: `5x` right upper, `6x` left upper, `7x` left lower, `8x` right lower. The second digit is `1` central incisor (门牙), `2` lateral incisor (侧门牙), `3` canine (尖牙), `4` first primary molar (第一乳磨牙), or `5` second primary molar (第二乳磨牙). Render side before jaw, for example `51` as `右上门牙` and `75` as `左下第二乳磨牙`.
+- Multiple codes in one record are one simultaneous-eruption batch; never assign an order inside that batch. A tooth can be recorded only once per baby, and eruption time cannot precede that baby's birth time.
+- Request and webhook shapes differ intentionally: create/update bodies use `toothCodes`; health-record responses use `toothEruptions: [{ "toothCode": "71" }]`; health webhooks expose `toothCodes`.
 - If sleep end exists, it cannot precede sleep start. Ongoing sleep may omit `sleepEndTime`.
 
 Example ongoing sleep:
@@ -156,6 +161,20 @@ Example ongoing sleep:
 }
 ```
 
+Example simultaneous tooth eruption:
+
+```json
+{
+  "babyId": "ID",
+  "type": "TOOTH_ERUPTION",
+  "recordedAt": "2026-06-04T09:20:00+08:00",
+  "toothCodes": ["71", "81"],
+  "notes": "两颗下门牙一起萌出"
+}
+```
+
+To answer eruption-order questions, query the complete `TOOTH_ERUPTION` history and sort events by `recordedAt` ascending, then `createdAt` ascending, then `id`. Count teeth across events: a single-tooth event is `第 N 颗`; a batch spanning counts N through M is `第 N-M 颗（同时）`. If the user names a tooth ambiguously, such as only saying “下门牙”, ask which side or whether both lower central incisors erupted together before writing.
+
 ### Update/delete
 
 | Method | Endpoint | Behavior |
@@ -163,7 +182,7 @@ Example ongoing sleep:
 | PUT | `/api/health/:id?babyId=ID` | Partial update; changing `type` clears fields from the old type |
 | DELETE | `/api/health/:id?babyId=ID` | Returns `{ "success": true }` |
 
-PUT accepts `type`, all health fields including `vitaminDGiven` and `customName`, `recordedAt`, and `notes`. The merged record must satisfy the effective type's business rules. Changing `type` clears fields belonging to the previous type.
+PUT accepts `type`, all health fields including `vitaminDGiven`, `toothCodes`, and `customName`, `recordedAt`, and `notes`. The merged record must satisfy the effective type's business rules. Changing `type` clears fields belonging to the previous type. Updating a tooth-eruption record may retain its own codes but cannot claim a code already owned by another eruption record for that baby.
 
 ## 5. Sleep summary
 
@@ -219,6 +238,7 @@ Important fields:
 - `totalStats`: totals over the selected range.
 - `weightTrend`, `heightTrend`: full history, ascending.
 - `vaccineRecords`: full history, descending.
+- `toothEruptionRecords`: full history, ascending by eruption time and creation time. Each item contains `id`, `date`, `recordedAt`, `createdAt`, `notes`, and `toothEruptions`.
 - `medicationRecords`: only within the selected range.
 - `memoRecords`: all memos.
 - `feedingIntervals` and `feedingHeatmap`: only within the selected range.
@@ -303,7 +323,7 @@ The array must be non-empty, unique, and contain only these values:
 
 - Group keys: `GROUP_FEEDING`, `GROUP_HEALTH`, `GROUP_MEMO`.
 - Feeding keys: `BREAST_MILK`, `BREAST_MILK_BOTTLE`, `FORMULA`, `SOLID_FOOD`.
-- Health keys: `WEIGHT`, `HEIGHT`, `TEMPERATURE`, `MEDICATION`, `VACCINE`, `DIAPER`, `AD_VITAMIN`, `SLEEP`, `CUSTOM`.
+- Health keys: `WEIGHT`, `HEIGHT`, `TEMPERATURE`, `MEDICATION`, `VACCINE`, `DIAPER`, `AD_VITAMIN`, `SLEEP`, `TOOTH_ERUPTION`, `CUSTOM`.
 
 The default keys are `BREAST_MILK`, `FORMULA`, `GROUP_HEALTH`, and `GROUP_MEMO`. This preference is user-wide and does not require baby selection.
 

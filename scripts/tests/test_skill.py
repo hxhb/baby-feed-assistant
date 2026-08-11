@@ -138,7 +138,7 @@ case "$args" in
   *"rev-parse --verify refs/remotes/origin/master"*) printf '%s\n' '2222222222222222222222222222222222222222' ;;
   *"rev-list --left-right --count"*) printf '%s\n' '0 3' ;;
   *"show refs/remotes/origin/master:SKILL.md"*)
-    printf '%s\n' '---' 'name: baby-feed-assistant' 'metadata:' '  version: "2.14.0"' 'description: test' '---'
+    printf '%s\n' '---' 'name: baby-feed-assistant' 'metadata:' '  version: "2.15.0"' 'description: test' '---'
     ;;
   *) printf 'unexpected git call: %s\n' "$args" >&2; exit 1 ;;
 esac
@@ -152,8 +152,8 @@ esac
         update = json.loads(result.stdout)
         assert update["status"] == "update_available"
         assert update["updateAvailable"] is True
-        assert update["localVersion"] == "2.13.0"
-        assert update["remoteVersion"] == "2.14.0"
+        assert update["localVersion"] == "2.14.0"
+        assert update["remoteVersion"] == "2.15.0"
         assert update["behind"] == 3
 
         untrusted = run(
@@ -398,12 +398,14 @@ def test_static_contracts() -> None:
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     frontmatter = skill.split("---", 2)[1]
     assert "\nversion:" not in frontmatter
-    assert '  version: "2.13.0"' in frontmatter
+    assert '  version: "2.14.0"' in frontmatter
     assert "raw.githubusercontent.com" not in skill
     assert "/api/stats?babyId=ID&days=1" in skill
     assert "/api/stats?babyId=ID&startDate=DATE&endDate=DATE" in skill
     assert "/api/user/quick-records" in skill
     assert "`CUSTOM` 自定义健康记录" in skill
+    assert "`TOOTH_ERUPTION` 长牙" in skill
+    assert "toothEruptionRecords" in skill
     assert "not `vitaminDGiven`" in skill
     assert "signature-verified webhook" in skill
 
@@ -418,6 +420,11 @@ def test_static_contracts() -> None:
     assert "`babyGender`" in api_reference
     assert "`GROUP_FEEDING`, `GROUP_HEALTH`, `GROUP_MEMO`" in api_reference
     assert "filter by Beijing date for a vitamin D range" in api_reference
+    assert "`TOOTH_ERUPTION` | `toothCodes`" in api_reference
+    assert "health-record responses use `toothEruptions:" in api_reference
+    assert "`第 N-M 颗（同时）`" in api_reference
+    assert "`TOOTH_ERUPTION`, `CUSTOM`" in api_reference
+    assert "`toothEruptionRecords`" in api_reference
 
     query = (SCRIPTS / "query-api.sh").read_text(encoding="utf-8")
     assert "result = $FILTER" not in query
@@ -437,6 +444,8 @@ def test_static_contracts() -> None:
     assert "none_in_window" in playbook
     assert "`vitaminDGiven`" in playbook
     assert "`customName`" in playbook
+    assert "`toothCodes` to `萌出牙齿`" in playbook
+    assert "one simultaneous batch" in playbook
 
 
 def main() -> None:
