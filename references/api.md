@@ -98,8 +98,8 @@ Example:
 
 | Method | Endpoint | Behavior |
 |---|---|---|
-| PUT | `/api/feeding/:id` | Partial update; changing `type` clears fields from the old type |
-| DELETE | `/api/feeding/:id` | Returns `{ "success": true }` |
+| PUT | `/api/feeding/:id?babyId=ID` | Partial update; changing `type` clears fields from the old type |
+| DELETE | `/api/feeding/:id?babyId=ID` | Returns `{ "success": true }` |
 
 PUT accepts `type`, all type-specific fields, `startTime`, `endTime` (`null` clears it), and `notes`. The merged record must still satisfy the selected type's required fields.
 
@@ -160,8 +160,8 @@ Example ongoing sleep:
 
 | Method | Endpoint | Behavior |
 |---|---|---|
-| PUT | `/api/health/:id` | Partial update; changing `type` clears fields from the old type |
-| DELETE | `/api/health/:id` | Returns `{ "success": true }` |
+| PUT | `/api/health/:id?babyId=ID` | Partial update; changing `type` clears fields from the old type |
+| DELETE | `/api/health/:id?babyId=ID` | Returns `{ "success": true }` |
 
 PUT accepts `type`, all health fields including `vitaminDGiven` and `customName`, `recordedAt`, and `notes`. The merged record must satisfy the effective type's business rules. Changing `type` clears fields belonging to the previous type.
 
@@ -232,8 +232,8 @@ The HTTP `/api/stats` route currently does not expose solid-food names/amounts, 
 |---|---|---|
 | GET | `/api/memo?babyId=ID&completed=false&date=DATE&rangeDays=N` | List memos, sorted by schedule ascending |
 | POST | `/api/memo` | Create a one-time memo |
-| PUT | `/api/memo/:id` | Partial update or complete a memo |
-| DELETE | `/api/memo/:id` | Delete a memo |
+| PUT | `/api/memo/:id?babyId=ID` | Partial update or complete a memo |
+| DELETE | `/api/memo/:id?babyId=ID` | Delete a memo |
 
 GET rules:
 

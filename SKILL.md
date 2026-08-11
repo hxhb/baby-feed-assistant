@@ -23,8 +23,8 @@ Send every API request through `scripts/query-api.sh`:
 ```bash
 bash <SKILL_DIR>/scripts/query-api.sh GET    "/api/babies"
 bash <SKILL_DIR>/scripts/query-api.sh POST   "/api/feeding" '@/path/body.json'
-bash <SKILL_DIR>/scripts/query-api.sh PUT    "/api/feeding/RECORD_ID" '@/path/body.json'
-bash <SKILL_DIR>/scripts/query-api.sh DELETE "/api/feeding/RECORD_ID"
+bash <SKILL_DIR>/scripts/query-api.sh PUT    "/api/feeding/RECORD_ID?babyId=BABY_ID" '@/path/body.json'
+bash <SKILL_DIR>/scripts/query-api.sh DELETE "/api/feeding/RECORD_ID?babyId=BABY_ID"
 ```
 
 Configure it once:
