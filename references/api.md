@@ -113,7 +113,7 @@ Sorted by `recordedAt` descending.
 
 - `type` only: full history for that type.
 - `type` plus `date`: that type on the selected day.
-- `date` only: all health types on that day.
+- `date` only: all health types on that day. Cross-midnight ongoing `SLEEP` records (`sleepEndTime: null`) that started within the preceding 24 hours are also included so next-morning queries can find and close them.
 - For daily sleep totals and cross-midnight segments, use `/api/sleep-summary` instead.
 - A `type`-only response is history, not a freshness guarantee. For current-day status use `date`; for event-window analysis compare `recordedAt` against the rule's `triggerConfig.anchorTime` before presenting a row as part of that event.
 
@@ -149,6 +149,7 @@ Validation:
 - Multiple codes in one record are one simultaneous-eruption batch; never assign an order inside that batch. A tooth can be recorded only once per baby, and eruption time cannot precede that baby's birth time.
 - Request and webhook shapes differ intentionally: create/update bodies use `toothCodes`; health-record responses use `toothEruptions: [{ "toothCode": "71" }]`; health webhooks expose `toothCodes`.
 - If sleep end exists, it cannot precede sleep start. Ongoing sleep may omit `sleepEndTime`.
+- When recording wake-up for an ongoing sleep, query `GET /api/health?babyId=ID&type=SLEEP&date=TODAY` first to find the open (`sleepEndTime: null`) record and close it with `PUT /api/health/:id?babyId=ID` (setting `sleepEndTime`, which also auto-syncs `recordedAt` if omitted). As a safeguard, `POST /api/health` with a completed `SLEEP` automatically closes a matching open sleep record whose `sleepStartTime` falls in `[sleepStartTime - 60min, sleepEndTime]`, and deduplicates repeated ongoing `SLEEP` starts within ±30 minutes.
 
 Example ongoing sleep:
 
