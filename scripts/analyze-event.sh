@@ -434,7 +434,7 @@ analyze_reminder() {
     return 1
   fi
 
-  local scenario="" extra_data="" history_available="true"
+  local scenario="" extra_data="" extra_data2="" history_available="true"
 
   if [[ "$triggerType" == "interval" && "$ruleName" == *"喂养超时提醒"* ]]; then
     scenario="feeding_timeout"
@@ -453,6 +453,9 @@ analyze_reminder() {
     if ! extra_data=$(call_api GET "/api/sleep-summary?babyId=$babyId&date=$today" "" ""); then
       extra_data=""
       history_available="false"
+    fi
+    if ! extra_data2=$(call_api GET "/api/stats?babyId=$babyId&days=1&includeHistory=false" "" ""); then
+      extra_data2=""
     fi
     export TODAY="$today"
 
@@ -633,6 +636,7 @@ PYEOF
   export RAW_JSON="$raw_json"
   export SCENARIO="$scenario"
   export EXTRA_DATA="$extra_data"
+  export EXTRA_DATA2="$extra_data2"
   export BABY_NAME="$babyName"
   export TRIGGER_TYPE="$triggerType"
   export RULE_NAME="$ruleName"
@@ -816,6 +820,7 @@ if scenario == "feeding_timeout":
 # ── scenario: sleep_timeout ──
 elif scenario == "sleep_timeout":
     extra_raw = os.environ.get("EXTRA_DATA", "")
+    stats_raw = os.environ.get("EXTRA_DATA2", "")
     summary = {}
     if extra_raw and extra_raw.strip():
         try:
@@ -824,26 +829,51 @@ elif scenario == "sleep_timeout":
                 summary = {}
         except:
             summary = {}
+    stats_obj = {}
+    if stats_raw and stats_raw.strip():
+        try:
+            stats_obj = json.loads(stats_raw)
+            if not isinstance(stats_obj, dict):
+                stats_obj = {}
+        except:
+            stats_obj = {}
 
     segments = summary.get("segments", []) or []
-    total_minutes = int(summary.get("totalMinutes", 0) or 0)
-    count = int(summary.get("count", len(segments)) or 0)
+    today_str = os.environ.get("TODAY", "")
+    cycle_rows = stats_obj.get("sleepCycleTrend") or []
+    today_cycle = next((row for row in cycle_rows if row.get("date") == today_str), None)
+    if isinstance(today_cycle, dict) and (today_cycle.get("sleepCount") or 0) > 0:
+        total_minutes = int(today_cycle.get("totalMinutes", 0) or 0)
+        count = int(today_cycle.get("sleepCount", 0) or 0)
+    else:
+        total_minutes = int(summary.get("totalMinutes", 0) or 0)
+        count = int(summary.get("count", len(segments)) or 0)
 
     output["today"] = {
         "display": f"今天累计睡{count}段，共{minutes_display(total_minutes)}" if count else "今天还没有睡眠记录"
     }
 
-    # Last segment = the one ending latest. sleep-summary returns segments
-    # chronologically, so segments[-1] is sufficient.
+    # Last segment = the one ending latest. Prefer full sleepStart/sleepEnd so
+    # cross-midnight night sleeps show their real bedtime and full duration.
     if segments:
         last_seg = segments[-1]
         try:
-            seg_start_bj = to_beijing(parse_utc(last_seg.get("segmentStart", "")))
-            seg_end_bj = to_beijing(parse_utc(last_seg.get("segmentEnd", "")))
-            seg_minutes = int(last_seg.get("segmentMinutes", 0) or 0)
+            full_start = last_seg.get("sleepStart") or ""
+            full_end = last_seg.get("sleepEnd") or ""
+            if full_start and full_end:
+                start_dt = parse_utc(full_start)
+                end_dt = parse_utc(full_end)
+                start_bj = to_beijing(start_dt)
+                end_bj = to_beijing(end_dt)
+                dur_minutes = max(0, round((end_dt - start_dt).total_seconds() / 60))
+            else:
+                start_bj = to_beijing(parse_utc(last_seg.get("segmentStart", "")))
+                end_bj = to_beijing(parse_utc(last_seg.get("segmentEnd", "")))
+                dur_minutes = int(last_seg.get("segmentMinutes", 0) or 0)
+            range_fmt = fmt_date_short if start_bj.date() != end_bj.date() else fmt_short
             output["last_sleep"] = {
-                "range_display": f"{fmt_short(seg_start_bj)} → {fmt_short(seg_end_bj)}",
-                "duration_display": minutes_display(seg_minutes),
+                "range_display": f"{range_fmt(start_bj)} → {range_fmt(end_bj)}",
+                "duration_display": minutes_display(dur_minutes),
             }
             if elapsed_min:
                 output["awake"] = {"display": minutes_display(elapsed_min)}

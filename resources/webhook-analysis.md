@@ -47,7 +47,7 @@ Event emoji: feeding subtype (`🤱`/`🍼`/`🥣`), health subtype (`💧`/`�
 | `reminder.fired` | `analyze-event.sh reminder @PATH` |
 | `health.created` weight/height/temperature | Query the same type with selector `[:2]` |
 | `health.created` diaper | Query that event's Beijing date for today's/type count |
-| `health.created` completed sleep | Query `sleep-summary` for the event's Beijing date |
+| `health.created` completed sleep | Run `day-snapshot.sh --baby BABY_ID --date DATE --include sleep` (or query `stats/day?include=sleepCycle,sleepSegments` / `sleep-summary`) for the event's Beijing date |
 | Other created/updated/deleted events | No history request unless this playbook explicitly requires it |
 
 Analyzer failure: fall back to fields in the normalized event and state that context is unavailable. Do not redo analyzer calculations manually.
@@ -80,7 +80,7 @@ Attention flags are product heuristics, not medical conclusions. Phrase them as 
 
 - Weight/height/temperature: state the exact value and Beijing time. If two history rows are available, compare `[0]` with `[1]`; label a derived difference with `约` when rounded.
 - Diaper: count `PEE` and `POOP` separately; `BOTH` increments both. Include `diaperStatus` only when present.
-- Sleep: state start/end and duration supplied by `sleep-summary`; for ongoing sleep, say it has started and do not invent an end/duration.
+- Sleep: state the sleep record's actual start/end and full duration (never present a midnight-clipped `segmentMinutes` as the duration of a cross-midnight sleep), and use `sleep.cycle` (wake-up-day total) when reporting the day's cumulative sleep; for ongoing sleep, say it has started and do not invent an end/duration.
 - Vaccine: include name, manufacturer, and dose progress only when present.
 - Medication: include name/dose only when present.
 - AD / vitamin D: report `adGiven` and `vitaminDGiven` independently when true. Do not infer either supplement from a false, missing, or null field, and do not collapse the two fields into one dose.

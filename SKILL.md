@@ -27,14 +27,23 @@ bash <SKILL_DIR>/scripts/query-api.sh PUT    "/api/feeding/RECORD_ID?babyId=BABY
 bash <SKILL_DIR>/scripts/query-api.sh DELETE "/api/feeding/RECORD_ID?babyId=BABY_ID"
 ```
 
-Configure it once:
+Configure it once (choose any supported location; `query-api.sh` checks in order):
+
+1. `BABY_FEED_CONFIG_PATH` (explicit file override)
+2. Environment variables `BABY_FEED_BASE_URL` and `BABY_FEED_API_KEY`
+3. `<SKILL_DIR>/scripts/config.local`
+4. `${XDG_CONFIG_HOME:-~/.config}/baby-feed-assistant/config.local` (recommended when sharing one config across repos)
+5. `~/.agents/skills/baby-feed-assistant/scripts/config.local`
 
 ```bash
-cp <SKILL_DIR>/scripts/config.local.example <SKILL_DIR>/scripts/config.local
-chmod 600 <SKILL_DIR>/scripts/config.local
+mkdir -p ~/.config/baby-feed-assistant
+cp <SKILL_DIR>/scripts/config.local.example ~/.config/baby-feed-assistant/config.local
+chmod 600 ~/.config/baby-feed-assistant/config.local
 ```
 
-Set `BABY_FEED_BASE_URL` and `BABY_FEED_API_KEY` in that file. Never print, return, or place the API key in a payload.
+Set `BABY_FEED_BASE_URL` and `BABY_FEED_API_KEY` in that file. Never print, return, commit, or place the API key in a payload.
+
+**Missing-config fail-fast rule:** if `query-api.sh` reports that no config was found, stop immediately and tell the user how to configure one of the paths above. Never probe local workspace databases (such as `dev.db`), start a local dev server, inspect API key hashes, or copy credential files from other directories without explicit user confirmation.
 
 The optional fourth argument is a restricted JSON selector, not Python code:
 
@@ -48,17 +57,17 @@ For bodies containing user text, Chinese, or emoji, create a mode-`600` temporar
 
 ## Check for skill updates once per conversation
 
-On the first use of this skill in a conversation, run:
+On the first use of this skill in a conversation, run `check-update.sh` (preferably in parallel with the user's first read query so it does not block the main answer):
 
 ```bash
 bash <SKILL_DIR>/scripts/check-update.sh
 ```
 
-The script only fetches Git metadata from the pinned `hxhb/baby-feed-assistant` GitHub origin and returns JSON. It never downloads individual files, executes remote content, or changes the working tree.
+The script only fetches Git metadata from the pinned `hxhb/baby-feed-assistant` GitHub origin and returns JSON, caching successful results locally for 24 hours (pass `--force` to bypass the cache). It never downloads individual files, executes remote content, or changes the working tree.
 
 - If `updateAvailable` is `false`, continue silently.
 - If checking is unavailable, continue the user's task; mention it only when the user asked about updates.
-- If an update is available, report `localVersion`, `remoteVersion`, and `behind`, then ask before applying it.
+- If `versionChanged` is `true` (or the user explicitly asked about updates and `updateAvailable` is `true`), report `localVersion`, `remoteVersion`, and `behind`, then ask before applying it. If `updateAvailable` is `true` with `versionChanged` equal to `false`, do not interrupt an unrelated parenting request.
 - Never update automatically. Before an approved update, require a clean skill worktree, use a fast-forward-only Git update, rerun `scripts/test-skill.sh`, and report that the parent repository's submodule pointer must also be committed.
 - Never stash, discard, or overwrite local changes to make an update proceed.
 
@@ -82,12 +91,13 @@ Get Beijing `today` through `time-helper.sh`; never send the literal string `tod
 |---|---|
 | Today's milk totals | `GET /api/stats/day?babyId=ID&date=DATE` |
 | Today's full feeding details, including solid-food names/amounts | `GET /api/feeding?babyId=ID&date=DATE` |
-| Today's complete status | In parallel: `/api/stats?babyId=ID&days=1`, `/api/feeding?babyId=ID&date=DATE`, `/api/health?babyId=ID&date=DATE`, `/api/sleep-summary?babyId=ID&date=DATE` |
+| Today's complete status or multi-category day query | Preferred: `bash <SKILL_DIR>/scripts/day-snapshot.sh [--baby ID_OR_NAME] [--date DATE] [--include stats,feeding,health,sleep,growth]` (prefers `/api/stats/day?include=...` + `/api/stats?includeHistory=false` and falls back automatically to `/api/stats?babyId=ID&days=1`, `/api/feeding?babyId=ID&date=DATE`, `/api/health?babyId=ID&date=DATE`, `/api/sleep-summary?babyId=ID&date=DATE`; outputs UI-aligned `sleep.cycle`/`sleep.night`, Beijing timestamps, and pruned records; available `--include` tokens: `summary,stats,growth,feeding,health,diaper,ad,sleep,memo`) |
 | Latest feeding, even if not today | `GET /api/feeding?babyId=ID`, then first item |
 | Feeding details on a date | `GET /api/feeding?babyId=ID&date=DATE` |
 | Today's diaper count/details | `GET /api/health?babyId=ID&type=DIAPER&date=DATE` |
 | Today's AD / vitamin D details | `GET /api/health?babyId=ID&type=AD_VITAMIN&date=DATE` |
-| Sleep total and cross-midnight segments | `GET /api/sleep-summary?babyId=ID&date=DATE` |
+| Daily sleep total & last night's sleep (UI-aligned) | `bash <SKILL_DIR>/scripts/day-snapshot.sh --date DATE --include sleep` (or `GET /api/stats/day?babyId=ID&date=DATE&include=sleepCycle,sleepSegments` / `GET /api/stats?babyId=ID&days=N&includeHistory=false` using `sleepCycleTrend` + `nightSleepTrend`) |
+| Natural-day 00:00-split sleep segments only | `GET /api/sleep-summary?babyId=ID&date=DATE` |
 | Latest weight/height/temperature | `GET /api/health?babyId=ID&type=TYPE`, then first item |
 | Health history of one type | Same endpoint without `date` |
 | Tooth-eruption history and order | `GET /api/health?babyId=ID&type=TOOTH_ERUPTION`, then sort oldest first as described in `references/api.md` |
@@ -100,12 +110,12 @@ Get Beijing `today` through `time-helper.sh`; never send the literal string `tod
 
 Important response boundaries:
 
-- `stats/day` returns solid-food count, height, diaper counts, `vitaminDGiven`, and a natural-day sleep total (`sleepDurationMinutes` + `sleepCount`), but not solid-food names/amounts, vaccine, or medication rows. Use `/api/sleep-summary` when you need the individual sleep segments.
-- `stats.sleepDurationMinutes` is already cumulative; never add the latest sleep segment again.
-- In `/api/stats`, `lastDays`, `totalStats`, feeding intervals/heatmap, and `medicationRecords` use the requested preset or custom range. `weightTrend`, `heightTrend`, `vaccineRecords`, `toothEruptionRecords`, and `memoRecords` contain full history.
-- `/api/stats` currently aggregates `adGiven` but not `vitaminDGiven`. Query `health?type=AD_VITAMIN` for vitamin D records and apply Beijing-date boundaries when a range is requested.
+- `stats/day` returns solid-food count, height, diaper counts, `vitaminDGiven`, and a natural-day sleep total (`sleepDurationMinutes` + `sleepCount`). Pass optional `?include=feeding,health,sleepSegments,sleepCycle,growth,memo` to fetch composable day details (including UI-aligned `sleepCycle` + `night` + `activeOngoingSleep`) in one request without introducing a separate schema.
+- **Sleep metric alignment (critical):** The App Dashboard and Stats charts aggregate daily sleep by **wake-up day** (`sleepCycleTrend`: last night's whole night sleep + that day's daytime naps) and per-night sleep by **bedtime night** (`nightSleepTrend`: bedtime, wakeTime, totalMinutes, before/after midnight splits, wakeGapMinutes). By contrast, `/api/sleep-summary`, `/api/stats/day` base `sleepDurationMinutes`, and `/api/stats` `lastDays` split cross-midnight sleep at Beijing `00:00` (natural-day). When answering "how long did the baby sleep today" or "how did the baby sleep last night", **always report `sleep.cycle` / `sleepCycleTrend` and `sleep.night` / `nightSleepTrend` as the primary numbers** so your answer matches the App UI; never pair a full cross-midnight time range (e.g. `21:10–06:50`) with a midnight-clipped duration (e.g. `410 分钟`). Mention natural-day `00:00`-split numbers only when the user specifically asks for after-midnight duration or calendar-day reconciliation.
+- `stats.sleepDurationMinutes` is already cumulative; never add the latest sleep segment again. Exclude `isIncomplete: true` rows (today or an ongoing night) when stating multi-day sleep averages.
+- In `/api/stats`, `lastDays`, `totalStats`, `sleepCycleTrend`, `nightSleepTrend`, feeding intervals/heatmap, and `medicationRecords` use the requested preset or custom range. `weightTrend`, `heightTrend`, `vaccineRecords`, `toothEruptionRecords`, and `memoRecords` contain full history unless `includeHistory=false` is passed.
+- `/api/stats` now aggregates both `adGiven` and `vitaminDGiven` (plus `solidFoodCount`) on `lastDays` and `todayStats`. Older server deployments may aggregate `adGiven` but not `vitaminDGiven`; if `vitaminDGiven` is absent from `/api/stats`, query `health?type=AD_VITAMIN` and apply Beijing-date boundaries when a range is requested.
 - `/api/stats` returns `babyGender` and `babyBirthDate`, but no BMI field. Treat BMI as a derived value and never present it as an API measurement.
-- Use `sleep-summary`, not raw `health?type=SLEEP`, for daily sleep totals.
 
 Health-record freshness is contextual:
 
@@ -131,14 +141,14 @@ Use `POST /api/memo` for one-time scheduled tasks. Use `/api/reminders` for recu
 bash <SKILL_DIR>/scripts/time-helper.sh now
 bash <SKILL_DIR>/scripts/time-helper.sh today
 bash <SKILL_DIR>/scripts/time-helper.sh ensure-tz "2026-06-04T15:00"
-bash <SKILL_DIR>/scripts/time-helper.sh to-beijing "2026-06-04T07:00:00Z"
+bash <SKILL_DIR>/scripts/time-helper.sh to-beijing "2026-06-04T07:00:00Z" ["2026-06-04T09:00:00Z" ...]
 bash <SKILL_DIR>/scripts/time-helper.sh date-of "2026-06-04T23:30:00Z"
 bash <SKILL_DIR>/scripts/time-helper.sh shift "2026-06-04T15:00:00+08:00" -120
 bash <SKILL_DIR>/scripts/time-helper.sh date-shift "2026-06-04" -1
 bash <SKILL_DIR>/scripts/time-helper.sh age "2025-12-20T00:00:00+08:00"
 ```
 
-Reject an invalid or unresolved time instead of guessing. See `references/time-handling.md` for relative-time rules.
+`ensure-tz`, `to-beijing`, and `date-of` also accept multiple timestamps in one call or `-` to read newline-separated timestamps from stdin. Reject an invalid or unresolved time instead of guessing. See `references/time-handling.md` for relative-time rules.
 
 ## Output and health-safety rules
 

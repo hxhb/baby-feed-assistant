@@ -54,4 +54,4 @@ For sleep, `sleepStartTime` is required and `sleepEndTime` is optional. When bot
 
 ## Display rules
 
-API timestamps normally serialize as UTC `Z`. Convert each timestamp through `to-beijing` before display. Keep date information when the converted date differs from today or when a range crosses midnight.
+API timestamps normally serialize as UTC `Z`. Convert timestamps through `to-beijing` before display (or read pre-converted `*Beijing` fields from `scripts/day-snapshot.sh`). `to-beijing`, `ensure-tz`, and `date-of` accept multiple timestamp arguments or `-` from stdin so you can convert a whole batch in one invocation. Keep date information when the converted date differs from today or when a range crosses midnight.

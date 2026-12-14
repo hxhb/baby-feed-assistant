@@ -23,7 +23,7 @@ Use this file for exact request fields and response boundaries. Call every endpo
 - Date query parameters are Beijing dates in `YYYY-MM-DD` format.
 - Use timezone-aware ISO timestamps for writes. Generate/normalize them with `time-helper.sh`.
 - Baby, feeding, and health timestamps must be no more than one day in the future and no more than approximately 100 years in the past. Memos use the different range documented below.
-- GET list endpoints return only records owned by the authenticated user.
+- GET list endpoints return records for babies accessible to the authenticated user (`OWNER`, `EDITOR`, or `VIEWER` via family sharing). Writes require `EDITOR` or higher; deleting a baby profile requires `OWNER` (`403` otherwise).
 - POST usually returns `201`; GET/PUT/DELETE return `200` on success.
 - A write may emit a webhook asynchronously after the API response.
 
@@ -49,7 +49,7 @@ PUT accepts any subset of those fields. Always confirm DELETE because feeding, h
 
 `birthDate` follows the common timestamp range. Do not create or update a profile with an unresolved or meaningfully future birth date even though the API allows a small clock-skew margin.
 
-Baby response fields include `id`, `name`, `birthDate`, `gender`, `createdAt`, and `updatedAt`.
+Baby response fields include `id`, `name`, `birthDate`, `gender`, `createdAt`, and `updatedAt`. `GET /api/babies` also returns `role` (`OWNER` | `EDITOR` | `VIEWER`), `relationLabel`, and `memberCount`.
 
 ## 3. Feeding
 
@@ -212,41 +212,51 @@ Response:
 }
 ```
 
-Only completed sleeps with both start and end contribute to the summary. A cross-midnight record is split at the Beijing day boundary.
+Only completed sleeps with both start and end (and duration `<= 24` hours) contribute to the summary. A cross-midnight record is split at the Beijing `00:00` day boundary and overlapping intervals are merged. Use `sleepCycleTrend` / `nightSleepTrend` (or `/api/stats/day?include=sleepCycle`) rather than `/api/sleep-summary` when answering UI-aligned daily sleep totals or whole-night sleep questions.
 
 ## 6. Statistics
 
-### Single-day milk summary
+### Single-day summary (with optional declarative `include`)
 
-`GET /api/stats/day?babyId=ID&date=YYYY-MM-DD`
+`GET /api/stats/day?babyId=ID&date=YYYY-MM-DD[&include=feeding,health,sleepSegments,sleepCycle,growth,memo]`
 
 Returns `date`, breast feeding count/duration, breast-bottle count/amount, formula count/amount, `solidFoodCount`, `adGiven`, `vitaminDGiven`, `peeCount`/`poopCount`, a natural-day sleep total (`sleepDurationMinutes` + `sleepCount`, cross-midnight records split at 00:00), and optional measured `weight`/`height`/`temperature`.
 
-It does not return solid-food names/amounts, vaccine rows, or medication rows. Query `/api/feeding` for solid-food records and `/api/health?babyId=ID&type=TYPE&date=YYYY-MM-DD` for vaccines or medication. Only completed sleep counts; use `/api/sleep-summary` for individual segments or ongoing sleep.
+By default it does not return solid-food names/amounts, vaccine rows, medication rows, or individual sleep segments. Pass a comma-separated `include` parameter to project additional sections in the same request without introducing a separate schema:
+
+- `feeding`: day's feeding records (`startTime` descending, same fields as `/api/feeding` without nested `baby`).
+- `health`: day's health records (`recordedAt` descending, including `toothEruptions` and cross-midnight ongoing sleeps, without nested `baby`).
+- `sleepSegments`: merged natural-day sleep segments identical to `/api/sleep-summary`'s `segments` (excluding dirty records `> 24` hours).
+- `sleepCycle`: `{ "cycle": SleepCycleDay | null, "night": NightSleepEntry | null, "activeOngoingSleep": { id, startTime } | null }` computed with 12-hour lookback padding via `buildSleepTrend` + `findActiveOngoingSleep`, matching the App Dashboard and Stats UI.
+- `growth`: `{ "latestWeight": { date, recordedAt, weight } | null, "latestHeight": { date, recordedAt, height } | null }`.
+- `memo`: open memos within `[date - 1d, date + 1d]` (`scheduledAt` ascending).
+
+Unknown `include` tokens return `400`. Older server instances that do not implement `include` ignore the parameter and return only the base summary; `scripts/day-snapshot.sh` automatically falls back to atomic endpoints when included keys are absent.
 
 ### Multi-day statistics
 
 Use exactly one range form:
 
-- `GET /api/stats?babyId=ID&days=N`, where `days` defaults to 7 and is `1-365`.
-- `GET /api/stats?babyId=ID&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` for an inclusive custom range.
+- `GET /api/stats?babyId=ID&days=N[&includeHistory=false]`, where `days` defaults to 7 and is `1-365`.
+- `GET /api/stats?babyId=ID&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD[&includeHistory=false]` for an inclusive custom range.
 
-Custom ranges require both dates, cannot end after the current Beijing date, and cannot exceed 365 days. `startDate` cannot be later than `endDate`. When custom dates and `days` are both supplied, the custom dates take precedence.
+Custom ranges require both dates, cannot end after the current Beijing date, and cannot exceed 365 days. `startDate` cannot be later than `endDate`. When custom dates and `days` are both supplied, the custom dates take precedence. Passing `includeHistory=false` skips and omits the full-history arrays (`weightTrend`, `heightTrend`, `vaccineRecords`, `toothEruptionRecords`, `memoRecords`) to keep single-day or short-range payloads compact.
 
 Important fields:
 
-- `todayStats` and `lastDays`: milk totals, left/right duration, diapers, night feeding, sleep totals/count, AD, and optional measurements. For a historical custom range that excludes today, `todayStats` is the range end day's row despite its legacy field name.
+- `todayStats` and `lastDays`: milk totals, left/right duration, diapers, night feeding, **natural-day (`00:00`-split)** sleep totals/count (`sleepDurationMinutes`, `daytimeSleepMinutes`, `nightSleepMinutes`, `nightSleepBeforeMidnightMinutes`, `nightSleepAfterMidnightMinutes`), AD, and optional measurements. For a historical custom range that excludes today, `todayStats` is the range end day's row despite its legacy field name.
 - `totalStats`: totals over the selected range.
-- `weightTrend`, `heightTrend`: full history, ascending.
-- `vaccineRecords`: full history, descending.
-- `toothEruptionRecords`: full history, ascending by eruption time and creation time. Each item contains `id`, `date`, `recordedAt`, `createdAt`, `notes`, and `toothEruptions`.
-- `sleepCycleTrend`: sleep aggregated by **wake-up day** (last night's whole sleep + that day's naps), matching the UI's daily sleep chart. Each row has `date`, `nightDate` (the bedtime date of the linked night, or `null`), `nightMinutes`/`nightSegmentCount`, `daytimeMinutes`/`daytimeCount`, `totalMinutes`/`sleepCount`, `nightBedtime`/`nightWakeTime`, `nightCrossesMidnight`, `isNightOngoing`, and `isIncomplete`. `isIncomplete` rows (today, or a night still in progress) are excluded from the UI's daily average. `lastDays` sleep fields remain natural-day totals, so do not mix the two when answering "how long did the baby sleep".
+- `weightTrend`, `heightTrend`: full history, ascending (omitted when `includeHistory=false`).
+- `vaccineRecords`: full history, descending (omitted when `includeHistory=false`).
+- `toothEruptionRecords`: full history, ascending by eruption time and creation time. Each item contains `id`, `date`, `recordedAt`, `createdAt`, `notes`, and `toothEruptions` (omitted when `includeHistory=false`).
+- `sleepCycleTrend`: sleep aggregated by **wake-up day** (last night's whole night sleep + that day's daytime naps), matching the App Dashboard and Stats daily sleep chart. Each row has `date`, `nightDate` (bedtime date of the linked night, or `null`), `nightMinutes`/`nightSegmentCount`, `daytimeMinutes`/`daytimeCount`, `totalMinutes`/`sleepCount`, `nightBedtime`/`nightWakeTime`, `nightCrossesMidnight`, `isNightOngoing`, and `isIncomplete`. `isIncomplete` rows (today, or a night still in progress) are excluded from multi-day averages.
+- `nightSleepTrend`: whole-night sleep aggregated by **bedtime night** (`nightDate`), matching the Stats night-sleep chart. Each entry has `nightDate`, `nextDate`, `bedtime`, `wakeTime` (`null` if ongoing), `bedtimeOffsetMinutes`/`wakeOffsetMinutes` (relative to 18:00), `totalMinutes`, `beforeMidnightMinutes`, `afterMidnightMinutes`, `daySplits`, `segmentCount`, `wakeGapMinutes` (total awake time between night segments), `crossesMidnight`, `isOngoing`, and `segments`. Night classification rules: cross-midnight sleeps, `00:00–06:00` starts (attributed to previous night), late-evening starts `>= 19:00` ending `>= 21:30` (or lasting `>= 90` min and ending `>= 21:00`), and morning continuation naps starting `06:00–07:00` within `90` min of the night's wake time all belong to night sleep; records `> 24` hours and ghost ongoing sleeps superseded by a later completed sleep are ignored.
 - `medicationRecords`: only within the selected range.
-- `memoRecords`: all memos.
+- `memoRecords`: all memos (omitted when `includeHistory=false`).
 - `feedingIntervals` and `feedingHeatmap`: only within the selected range.
 - `babyBirthDate`: Beijing `YYYY-MM-DD`; `babyGender`: `MALE`, `FEMALE`, or `null`.
 
-The HTTP `/api/stats` route currently does not expose solid-food names/amounts, `vitaminDGiven`, or a BMI field. Query full `AD_VITAMIN` health history and filter by Beijing date for a vitamin D range. BMI shown by the UI is derived from growth records. `sleepDurationMinutes` is already cumulative and must not be augmented manually.
+The HTTP `/api/stats` route does not expose solid-food names/amounts or a BMI field (it now includes `solidFoodCount` and `vitaminDGiven` per day on updated servers; if `vitaminDGiven` is absent on an older deployment, query full `AD_VITAMIN` health history and filter by Beijing date for a vitamin D range). BMI shown by the UI is derived from growth records. `sleepDurationMinutes` is already cumulative and must not be augmented manually.
 
 ## 7. Memos
 
@@ -279,7 +289,7 @@ Memos are one-time scheduled tasks. They are not recurring reminder rules.
 | DELETE | `/api/reminders/:id` | Delete a rule |
 | GET | `/api/reminders/config` | Read auto-vaccine settings |
 | PUT | `/api/reminders/config` | Update auto-vaccine settings |
-| GET | `/api/reminders/logs?ruleId=ID&limit=50&offset=0` | Read in-memory execution logs |
+| GET | `/api/reminders/logs?ruleId=ID&limit=50&offset=0` | Read durable reminder execution logs (`limit` max 100) |
 | DELETE | `/api/reminders/logs[?ruleId=ID]` | Clear logs; confirm first |
 
 POST requires:
@@ -308,7 +318,7 @@ Trigger configurations:
 - `activeSchedule` is an object shaped as `{ "windows": [{ "start": "HH:mm", "end": "HH:mm" }] }` and can contain up to 10 windows.
 - Supported template variables include `{{babyName}}`, `{{ruleName}}`, `{{now}}`, and `{{elapsed}}`.
 
-PUT accepts the mutable rule fields above and also `babyId`. A changed baby must belong to the authenticated user and resets `nextCheckAt`, as do scheduling changes.
+PUT accepts the mutable rule fields above and also `babyId`. A changed baby must be accessible to the authenticated user with `EDITOR` role and resets `nextCheckAt`, as do scheduling changes.
 
 Use cron for generic daily reminders; do not assume every cron reminder maps to a health record. Event-window rules created by the current UI are vaccine-monitoring rules, but API-created event windows may be generic.
 

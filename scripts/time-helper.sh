@@ -2,20 +2,15 @@
 
 set -euo pipefail
 
-export TH_COMMAND="${1:-}"
-export TH_VALUE="${2:-}"
-export TH_EXTRA="${3:-}"
-
-python3 <<'PYEOF'
+python3 -c '
 import calendar
-import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 
 BEIJING = timezone(timedelta(hours=8))
-command = os.environ.get("TH_COMMAND", "")
-value = os.environ.get("TH_VALUE", "")
-extra = os.environ.get("TH_EXTRA", "")
+args = sys.argv[1:]
+command = args[0] if args else ""
+rest = args[1:]
 
 
 def fail(message: str) -> None:
@@ -61,24 +56,42 @@ def add_months(source: date, months: int) -> date:
     return date(year, month, day)
 
 
+def read_batch_inputs(values: list[str]) -> list[str]:
+    if not values:
+        fail("timestamp is required")
+    if values == ["-"]:
+        items = [line.strip() for line in sys.stdin if line.strip()]
+        if not items:
+            fail("timestamp is required")
+        return items
+    return values
+
+
 if command == "now":
     print(datetime.now(BEIJING).replace(microsecond=0).isoformat())
 elif command == "today":
     print(datetime.now(BEIJING).date().isoformat())
 elif command == "ensure-tz":
-    print(iso_seconds(parse_datetime(value)))
+    for raw in read_batch_inputs(rest):
+        print(iso_seconds(parse_datetime(raw)))
 elif command == "to-beijing":
-    parsed = parse_datetime(value)
-    if parsed.tzinfo is None:
-        fail("to-beijing requires a timezone-aware timestamp")
-    print(parsed.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M"))
+    for raw in read_batch_inputs(rest):
+        parsed = parse_datetime(raw)
+        if parsed.tzinfo is None:
+            fail("to-beijing requires a timezone-aware timestamp")
+        print(parsed.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M"))
 elif command == "date-of":
-    print(as_beijing(parse_datetime(value)).date().isoformat())
+    for raw in read_batch_inputs(rest):
+        print(as_beijing(parse_datetime(raw)).date().isoformat())
 elif command == "shift":
+    value = rest[0] if len(rest) >= 1 else ""
+    extra = rest[1] if len(rest) >= 2 else ""
     minutes = parse_int(extra, "shift minutes")
     shifted = as_beijing(parse_datetime(value)) + timedelta(minutes=minutes)
     print(shifted.replace(microsecond=0).isoformat())
 elif command == "date-shift":
+    value = rest[0] if len(rest) >= 1 else ""
+    extra = rest[1] if len(rest) >= 2 else ""
     try:
         source_date = date.fromisoformat(value.strip())
     except ValueError:
@@ -86,6 +99,8 @@ elif command == "date-shift":
     days = parse_int(extra, "shift days")
     print((source_date + timedelta(days=days)).isoformat())
 elif command == "age":
+    value = rest[0] if len(rest) >= 1 else ""
+    extra = rest[1] if len(rest) >= 2 else ""
     birth = as_beijing(parse_datetime(value, "birth timestamp")).date()
     reference = (
         as_beijing(parse_datetime(extra, "reference timestamp")).date()
@@ -114,6 +129,6 @@ else:
     fail(
         "usage: time-helper.sh "
         "<now|today|ensure-tz|to-beijing|date-of|shift|date-shift|age> "
-        "[value] [amount/reference]"
+        "[value...] [amount/reference]"
     )
-PYEOF
+' "$@"

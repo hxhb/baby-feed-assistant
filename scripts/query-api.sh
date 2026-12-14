@@ -7,23 +7,67 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_PATH="${BABY_FEED_CONFIG_PATH:-$SCRIPT_DIR/config.local}"
 
-if [[ ! -f "$CONFIG_PATH" ]]; then
-  echo "ERROR: $CONFIG_PATH not found; copy config.local.example first" >&2
-  exit 1
-fi
+ENV_CONFIG_PATH="${BABY_FEED_CONFIG_PATH:-}"
+ENV_BASE_URL="${BABY_FEED_BASE_URL:-}"
+ENV_API_KEY="${BABY_FEED_API_KEY:-}"
 
 BABY_FEED_BASE_URL=""
 BABY_FEED_API_KEY=""
 
-while IFS= read -r config_line || [[ -n "$config_line" ]]; do
-  config_line="${config_line%$'\r'}"
-  case "$config_line" in
-    BABY_FEED_BASE_URL=*) BABY_FEED_BASE_URL="${config_line#*=}" ;;
-    BABY_FEED_API_KEY=*) BABY_FEED_API_KEY="${config_line#*=}" ;;
-  esac
-done < "$CONFIG_PATH"
+read_config_file() {
+  local path="$1"
+  local config_line=""
+  while IFS= read -r config_line || [[ -n "$config_line" ]]; do
+    config_line="${config_line%$'\r'}"
+    case "$config_line" in
+      BABY_FEED_BASE_URL=*) BABY_FEED_BASE_URL="${config_line#*=}" ;;
+      BABY_FEED_API_KEY=*) BABY_FEED_API_KEY="${config_line#*=}" ;;
+    esac
+  done < "$path"
+}
+
+if [[ -n "$ENV_CONFIG_PATH" ]]; then
+  if [[ ! -f "$ENV_CONFIG_PATH" ]]; then
+    echo "ERROR: $ENV_CONFIG_PATH not found; copy config.local.example first" >&2
+    exit 1
+  fi
+  read_config_file "$ENV_CONFIG_PATH"
+elif [[ -n "$ENV_BASE_URL" && -n "$ENV_API_KEY" ]]; then
+  BABY_FEED_BASE_URL="$ENV_BASE_URL"
+  BABY_FEED_API_KEY="$ENV_API_KEY"
+else
+  XDG_CONFIG_DIR="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  CONFIG_CANDIDATES=(
+    "$SCRIPT_DIR/config.local"
+  )
+  if [[ -n "${HOME:-}" || -n "${XDG_CONFIG_HOME:-}" ]]; then
+    CONFIG_CANDIDATES+=("$XDG_CONFIG_DIR/baby-feed-assistant/config.local")
+  fi
+  if [[ -n "${HOME:-}" ]]; then
+    CONFIG_CANDIDATES+=("$HOME/.agents/skills/baby-feed-assistant/scripts/config.local")
+  fi
+
+  CONFIG_PATH=""
+  for candidate in "${CONFIG_CANDIDATES[@]}"; do
+    if [[ -f "$candidate" && -r "$candidate" ]]; then
+      CONFIG_PATH="$candidate"
+      break
+    fi
+  done
+
+  if [[ -z "$CONFIG_PATH" ]]; then
+    {
+      echo "ERROR: config.local not found. Checked:"
+      for candidate in "${CONFIG_CANDIDATES[@]}"; do
+        echo "  - $candidate"
+      done
+      echo "Configure one of those paths (chmod 600), set BABY_FEED_CONFIG_PATH, or export BABY_FEED_BASE_URL and BABY_FEED_API_KEY."
+    } >&2
+    exit 1
+  fi
+  read_config_file "$CONFIG_PATH"
+fi
 
 strip_outer_quotes() {
   local input="$1"
