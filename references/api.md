@@ -220,9 +220,9 @@ Only completed sleeps with both start and end contribute to the summary. A cross
 
 `GET /api/stats/day?babyId=ID&date=YYYY-MM-DD`
 
-Returns `date`, breast feeding count/duration, breast-bottle count/amount, formula count/amount, `adGiven`, and optional measured `weight`/`temperature`.
+Returns `date`, breast feeding count/duration, breast-bottle count/amount, formula count/amount, `solidFoodCount`, `adGiven`, `vitaminDGiven`, `peeCount`/`poopCount`, a natural-day sleep total (`sleepDurationMinutes` + `sleepCount`, cross-midnight records split at 00:00), and optional measured `weight`/`height`/`temperature`.
 
-It does not return solid food, height, diaper counts, sleep, vaccine, medication, or `vitaminDGiven`. Query `/api/feeding` for solid-food records and `/api/health?babyId=ID&type=AD_VITAMIN&date=YYYY-MM-DD` for that day's vitamin D record.
+It does not return solid-food names/amounts, vaccine rows, or medication rows. Query `/api/feeding` for solid-food records and `/api/health?babyId=ID&type=TYPE&date=YYYY-MM-DD` for vaccines or medication. Only completed sleep counts; use `/api/sleep-summary` for individual segments or ongoing sleep.
 
 ### Multi-day statistics
 
@@ -240,6 +240,7 @@ Important fields:
 - `weightTrend`, `heightTrend`: full history, ascending.
 - `vaccineRecords`: full history, descending.
 - `toothEruptionRecords`: full history, ascending by eruption time and creation time. Each item contains `id`, `date`, `recordedAt`, `createdAt`, `notes`, and `toothEruptions`.
+- `sleepCycleTrend`: sleep aggregated by **wake-up day** (last night's whole sleep + that day's naps), matching the UI's daily sleep chart. Each row has `date`, `nightDate` (the bedtime date of the linked night, or `null`), `nightMinutes`/`nightSegmentCount`, `daytimeMinutes`/`daytimeCount`, `totalMinutes`/`sleepCount`, `nightBedtime`/`nightWakeTime`, `nightCrossesMidnight`, `isNightOngoing`, and `isIncomplete`. `isIncomplete` rows (today, or a night still in progress) are excluded from the UI's daily average. `lastDays` sleep fields remain natural-day totals, so do not mix the two when answering "how long did the baby sleep".
 - `medicationRecords`: only within the selected range.
 - `memoRecords`: all memos.
 - `feedingIntervals` and `feedingHeatmap`: only within the selected range.

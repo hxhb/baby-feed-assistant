@@ -100,7 +100,7 @@ Get Beijing `today` through `time-helper.sh`; never send the literal string `tod
 
 Important response boundaries:
 
-- `stats/day` does not include solid food, height, diapers, sleep, vaccines, medication, or `vitaminDGiven`.
+- `stats/day` returns solid-food count, height, diaper counts, `vitaminDGiven`, and a natural-day sleep total (`sleepDurationMinutes` + `sleepCount`), but not solid-food names/amounts, vaccine, or medication rows. Use `/api/sleep-summary` when you need the individual sleep segments.
 - `stats.sleepDurationMinutes` is already cumulative; never add the latest sleep segment again.
 - In `/api/stats`, `lastDays`, `totalStats`, feeding intervals/heatmap, and `medicationRecords` use the requested preset or custom range. `weightTrend`, `heightTrend`, `vaccineRecords`, `toothEruptionRecords`, and `memoRecords` contain full history.
 - `/api/stats` currently aggregates `adGiven` but not `vitaminDGiven`. Query `health?type=AD_VITAMIN` for vitamin D records and apply Beijing-date boundaries when a range is requested.
